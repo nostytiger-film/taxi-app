@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Водитель — Такси</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      min-height: 100vh;
+    }
+    .header {
+      background: linear-gradient(135deg, #0d9488, #0f766e);
+      color: white;
+      padding: 14px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+    }
+    .header h1 { font-size: 1.25rem; font-weight: 600; }
+    .status-dot {
+      width: 10px; height: 10px;
+      background: #4ade80;
+      border-radius: 50%;
+      display: inline-block;
+      margin-right: 6px;
+      animation: pulse 1.5s infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+    .container { max-width: 480px; margin: 0 auto; padding: 12px; }
+    .order-card {
+      background: #1e293b;
+      border-radius: 16px;
+      padding: 16px;
+      margin-bottom: 12px;
+      border: 1px solid #334155;
+      animation: slideIn 0.3s ease;
+    }
+    @keyframes slideIn {
+      from { opacity: 0; transform: translateY(12px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .order-card.new {
+      border-color: #0d9488;
+      box-shadow: 0 0 0 2px rgba(13,148,136,0.3);
+    }
+    .order-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    .order-id { font-weight: 600; color: #94a3b8; font-size: 0.85rem; }
+    .order-price {
+      font-size: 1.4rem;
+      font-weight: 700;
+      color: #4ade80;
+    }
+    .route { margin: 10px 0; font-size: 0.95rem; }
+    .route .from, .route .to {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .dot {
+      width: 10px; height: 10px;
+      border-radius: 50%;
+      margin-top: 5px;
+      flex-shrink: 0;
+    }
+    .dot.from { background: #3b82f6; }
+    .dot.to { background: #ef4444; }
+    .meta {
+      display: flex;
+      gap: 12px;
+      font-size: 0.85rem;
+      color: #94a3b8;
+      margin: 8px 0 12px;
+      flex-wrap: wrap;
+    }
+    .btn-accept {
+      width: 100%;
+      padding: 14px;
+      background: linear-gradient(135deg, #0d9488, #0f766e);
+      color: white;
+      border: none;
+      border-radius: 12px;
+      font-size: 1.05rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .empty {
+      text-align: center;
+      padding: 60px 20px;
+      color: #64748b;
+    }
+    .accepted-banner {
+      background: #0d9488;
+      color: white;
+      text-align: center;
+      padding: 12px;
+      font-weight: 600;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>🚗 Водитель</h1>
+    <div><span class="status-dot"></span> Онлайн</div>
+  </div>
+  <div class="accepted-banner" id="acceptedBanner">Заказ принят! Едем к клиенту</div>
+
+  <div class="container">
+    <div id="ordersList">
+      <div class="empty" id="emptyState">
+        <div style="font-size:3rem;">🚕</div>
+        <p>Ожидаем новые заказы...</p>
+        <p style="font-size:0.85rem; margin-top:8px;">Звук и уведомление придут автоматически</p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const channel = new BroadcastChannel('taxi-orders');
+    const ordersList = document.getElementById('ordersList');
+    const emptyState = document.getElementById('emptyState');
+    let knownOrders = new Set();
+    let driverId = 'driver-' + Math.random().toString(36).slice(2, 8);
+
+    if ('Notification' in window && Notification.permission === 'default') {
+      Notification.requestPermission();
+    }
+
+    function getOrders() {
+      return JSON.parse(localStorage.getItem('taxiOrders') || '[]');
+    }
+
+    function saveOrders(orders) {
+      localStorage.setItem('taxiOrders', JSON.stringify(orders));
+      channel.postMessage({ type: 'orders_updated', orders });
+    }
+
+    function playNewOrderSound() {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const notes = [523, 659, 784, 1047];
+      notes.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.type = 'square';
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.15, ctx.currentTime + i * 0.12);
+        gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + i * 0.12 + 0.2);
+        osc.start(ctx.currentTime + i * 0.12);
+        osc.stop(ctx.currentTime + i * 0.12 + 0.25);
+      });
+    }
+
+    function addOrderCard(order, isNew = false) {
+      if (document.getElementById('order-' + order.id)) return;
+      if (order.status !== 'pending') return;
+
+      emptyState.style.display = 'none';
+
+      const card = document.createElement('div');
+      card.className = 'order-card' + (isNew ? ' new' : '');
+      card.id = 'order-' + order.id;
+
+      const className = order.class === 'econom' ? 'Эконом' :
+                        order.class === 'comfort' ? 'Комфорт' : 'Бизнес';
+
+      card.innerHTML = `
+        <div class="order-header">
+          <span class="order-id">Заказ #${order.id}</span>
+          <span class="order-price">${order.price} ₽</span>
+        </div>
+        <div class="route">
+          <div class="from">
+            <span class="dot from"></span>
+            <span>${order.from}</span>
+          </div>
+          <div class="to">
+            <span class="dot to"></span>
+            <span>${order.to}</span>
+          </div>
+        </div>
+        <div class="meta">
+          <span>📏 ${(order.distance || 0).toFixed(1)} км</span>
+          <span>⏱ ~${order.duration || '?'} мин</span>
+          <span>🚗 ${className}</span>
+        </div>
+        <div style="font-size:0.85rem; color:#94a3b8; margin-bottom:10px;">
+          👤 ${order.name} · ${order.phone}
+        </div>
+        <button class="btn-accept" onclick="acceptOrder(${order.id})">Принять заказ</button>
+      `;
+      ordersList.prepend(card);
+    }
+
+    window.acceptOrder = function(orderId) {
+      const orders = getOrders();
+      const order = orders.find(o => o.id === orderId);
+      if (!order || order.status !== 'pending') return;
+
+      order.status = 'accepted';
+      order.driverId = driverId;
+      order.acceptedAt = new Date().toISOString();
+      saveOrders(orders);
+
+      // Уведомляем клиента
+      channel.postMessage({ type: 'order_accepted', order });
+    };
+
+    // Загружаем существующие pending заказы
+    getOrders().filter(o => o.status === 'pending').forEach(o => {
+      knownOrders.add(o.id);
+      addOrderCard(o, false);
+    });
+
+    // Новые заказы
+    channel.onmessage = (e) => {
+      if (e.data.type === 'orders_updated') {
+        e.data.orders.forEach(order => {
+          if (order.status === 'pending' && !knownOrders.has(order.id)) {
+            knownOrders.add(order.id);
+            playNewOrderSound();
+            if (Notification.permission === 'granted') {
+              new Notification('Новый заказ!', {
+                body: `${order.price} ₽ · ${order.from} → ${order.to}`,
+                requireInteraction: true
+              });
+            }
+            if (navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 200]);
+            addOrderCard(order, true);
+          }
+          // Обновляем статус принятых
+          if (order.status === 'accepted') {
+            const card = document.getElementById('order-' + order.id);
+            if (card) {
+              if (order.driverId === driverId) {
+                card.innerHTML = `
+                  <div style="text-align:center; padding:10px;">
+                    <div style="font-size:1.5rem; margin-bottom:8px;">✅</div>
+                    <strong>Вы приняли заказ #${order.id}</strong><br>
+                    <div style="font-size:1.3rem; color:#4ade80; margin:8px 0;">${order.price} ₽</div>
+                    <div style="font-size:0.9rem; color:#94a3b8;">
+                      ${order.from}<br>→ ${order.to}
+                    </div>
+                  </div>
+                `;
+                document.getElementById('acceptedBanner').style.display = 'block';
+              } else {
+                card.style.opacity = '0.4';
+                const btn = card.querySelector('.btn-accept');
+                if (btn) btn.remove();
+                if (!card.querySelector('.taken')) {
+                  const taken = document.createElement('div');
+                  taken.className = 'taken';
+                  taken.style.cssText = 'text-align:center; color:#f87171; font-weight:600; padding:8px;';
+                  taken.textContent = 'Заказ уже принят другим водителем';
+                  card.appendChild(taken);
+                }
+              }
+            }
+          }
+        });
+      }
+    };
+
+    // Также слушаем storage
+    window.addEventListener('storage', (e) => {
+      if (e.key === 'taxiOrders') {
+        const orders = JSON.parse(e.newValue || '[]');
+        channel.postMessage({ type: 'orders_updated', orders });
+      }
+    });
+  </script>
+</body>
+</html>

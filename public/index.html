@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Заказ такси</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #f0f2f5;
+      color: #1a1a1a;
+      min-height: 100vh;
+    }
+    .header {
+      background: linear-gradient(135deg, #1a73e8, #0d47a1);
+      color: white;
+      padding: 16px 20px;
+      text-align: center;
+      font-size: 1.4rem;
+      font-weight: 600;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+    }
+    .container { max-width: 480px; margin: 0 auto; padding: 16px; }
+    .card {
+      background: white;
+      border-radius: 16px;
+      padding: 20px;
+      margin-bottom: 16px;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.08);
+    }
+    label {
+      display: block;
+      font-size: 0.85rem;
+      color: #666;
+      margin-bottom: 6px;
+      font-weight: 500;
+    }
+    input {
+      width: 100%;
+      padding: 14px 16px;
+      border: 1.5px solid #e0e0e0;
+      border-radius: 12px;
+      font-size: 1rem;
+      margin-bottom: 16px;
+      outline: none;
+    }
+    input:focus { border-color: #1a73e8; }
+    #map {
+      height: 260px;
+      border-radius: 12px;
+      margin-bottom: 16px;
+      z-index: 1;
+    }
+    .price-box {
+      background: #e8f0fe;
+      border-radius: 12px;
+      padding: 16px;
+      text-align: center;
+      margin-bottom: 16px;
+      display: none;
+    }
+    .price-box .price {
+      font-size: 2rem;
+      font-weight: 700;
+      color: #1a73e8;
+    }
+    .price-box .details {
+      font-size: 0.9rem;
+      color: #555;
+      margin-top: 4px;
+    }
+    .btn {
+      width: 100%;
+      padding: 16px;
+      border: none;
+      border-radius: 12px;
+      font-size: 1.1rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #1a73e8, #0d47a1);
+      color: white;
+    }
+    .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
+    .status { text-align: center; padding: 20px; display: none; }
+    .status.waiting { color: #1a73e8; }
+    .status.success { color: #0d9488; }
+    .spinner {
+      width: 40px; height: 40px;
+      border: 4px solid #e0e0e0;
+      border-top-color: #1a73e8;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      margin: 0 auto 12px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .class-btns { display: flex; gap: 8px; margin-bottom: 16px; }
+    .class-btn {
+      flex: 1;
+      padding: 12px 8px;
+      border: 2px solid #e0e0e0;
+      border-radius: 12px;
+      background: white;
+      font-size: 0.9rem;
+      cursor: pointer;
+      text-align: center;
+    }
+    .class-btn.active {
+      border-color: #1a73e8;
+      background: #e8f0fe;
+      color: #1a73e8;
+      font-weight: 600;
+    }
+    .class-btn span {
+      display: block;
+      font-size: 0.75rem;
+      color: #888;
+      margin-top: 2px;
+    }
+    .hint {
+      text-align: center;
+      font-size: 0.8rem;
+      color: #888;
+      margin-top: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">🚕 Заказ такси</div>
+
+  <div class="container">
+    <div id="orderForm" class="card">
+      <label>Откуда</label>
+      <input type="text" id="from" placeholder="Адрес подачи" value="Москва, Красная площадь">
+
+      <label>Куда</label>
+      <input type="text" id="to" placeholder="Адрес назначения" value="Москва, Воробьёвы горы">
+
+      <label>Имя</label>
+      <input type="text" id="name" placeholder="Ваше имя" value="Алексей">
+
+      <label>Телефон</label>
+      <input type="tel" id="phone" placeholder="+7 900 000-00-00" value="+7 999 123-45-67">
+
+      <label>Класс авто</label>
+      <div class="class-btns">
+        <div class="class-btn active" data-class="econom" data-rate="25">Эконом<span>от 25 ₽/км</span></div>
+        <div class="class-btn" data-class="comfort" data-rate="35">Комфорт<span>от 35 ₽/км</span></div>
+        <div class="class-btn" data-class="business" data-rate="55">Бизнес<span>от 55 ₽/км</span></div>
+      </div>
+
+      <div id="map"></div>
+
+      <div class="price-box" id="priceBox">
+        <div class="price" id="priceValue">— ₽</div>
+        <div class="details" id="priceDetails"></div>
+      </div>
+
+      <button class="btn btn-primary" id="calcBtn">Рассчитать стоимость</button>
+      <button class="btn btn-primary" id="orderBtn" style="display:none; margin-top:12px;">Заказать такси</button>
+      <p class="hint">Открой <b>driver.html</b> в другой вкладке — заказы появятся там</p>
+    </div>
+
+    <div id="statusBlock" class="card status">
+      <div class="spinner" id="spinner"></div>
+      <div id="statusText"></div>
+      <div id="driverInfo" style="margin-top:12px; font-size:0.95rem;"></div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const channel = new BroadcastChannel('taxi-orders');
+    let orderIdCounter = parseInt(localStorage.getItem('orderIdCounter') || '1');
+
+    function saveOrders(orders) {
+      localStorage.setItem('taxiOrders', JSON.stringify(orders));
+      channel.postMessage({ type: 'orders_updated', orders });
+    }
+
+    function getOrders() {
+      return JSON.parse(localStorage.getItem('taxiOrders') || '[]');
+    }
+
+    let map, fromMarker, toMarker, routeLine;
+    let selectedClass = 'econom';
+    let selectedRate = 25;
+    let currentOrder = null;
+    let distanceKm = 0;
+    let durationMin = 0;
+    let calculatedPrice = 0;
+
+    map = L.map('map').setView([55.7558, 37.6173], 11);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '© OpenStreetMap'
+    }).addTo(map);
+
+    document.querySelectorAll('.class-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.class-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        selectedClass = btn.dataset.class;
+        selectedRate = parseInt(btn.dataset.rate);
+        if (distanceKm > 0) updatePrice();
+      });
+    });
+
+    async function geocode(address) {
+      const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(address)}&limit=1`;
+      const res = await fetch(url, { headers: { 'Accept-Language': 'ru' } });
+      const data = await res.json();
+      if (!data.length) throw new Error('Адрес не найден: ' + address);
+      return { lat: parseFloat(data[0].lat), lon: parseFloat(data[0].lon) };
+    }
+
+    async function getRoute(from, to) {
+      const url = `https://router.project-osrm.org/route/v1/driving/${from.lon},${from.lat};${to.lon},${to.lat}?overview=full&geometries=geojson`;
+      const res = await fetch(url);
+      const data = await res.json();
+      if (data.code !== 'Ok') throw new Error('Не удалось построить маршрут');
+      const route = data.routes[0];
+      return {
+        distance: route.distance / 1000,
+        duration: Math.round(route.duration / 60),
+        geometry: route.geometry
+      };
+    }
+
+    function updatePrice() {
+      const base = selectedClass === 'econom' ? 99 : selectedClass === 'comfort' ? 149 : 249;
+      calculatedPrice = Math.round(base + distanceKm * selectedRate);
+      document.getElementById('priceValue').textContent = calculatedPrice + ' ₽';
+      document.getElementById('priceDetails').textContent =
+        `${distanceKm.toFixed(1)} км · ~${durationMin} мин · ${selectedClass === 'econom' ? 'Эконом' : selectedClass === 'comfort' ? 'Комфорт' : 'Бизнес'}`;
+      document.getElementById('priceBox').style.display = 'block';
+    }
+
+    document.getElementById('calcBtn').addEventListener('click', async () => {
+      const fromAddr = document.getElementById('from').value.trim();
+      const toAddr = document.getElementById('to').value.trim();
+      if (!fromAddr || !toAddr) return alert('Укажите адреса');
+
+      const btn = document.getElementById('calcBtn');
+      btn.disabled = true;
+      btn.textContent = 'Считаем...';
+
+      try {
+        const [from, to] = await Promise.all([geocode(fromAddr), geocode(toAddr)]);
+        const route = await getRoute(from, to);
+
+        distanceKm = route.distance;
+        durationMin = route.duration;
+
+        if (fromMarker) map.removeLayer(fromMarker);
+        if (toMarker) map.removeLayer(toMarker);
+        if (routeLine) map.removeLayer(routeLine);
+
+        fromMarker = L.marker([from.lat, from.lon]).addTo(map).bindPopup('Откуда');
+        toMarker = L.marker([to.lat, to.lon]).addTo(map).bindPopup('Куда');
+        routeLine = L.geoJSON(route.geometry, {
+          style: { color: '#1a73e8', weight: 5, opacity: 0.8 }
+        }).addTo(map);
+        map.fitBounds(routeLine.getBounds(), { padding: [40, 40] });
+
+        updatePrice();
+        document.getElementById('orderBtn').style.display = 'block';
+      } catch (err) {
+        alert(err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Рассчитать стоимость';
+      }
+    });
+
+    document.getElementById('orderBtn').addEventListener('click', () => {
+      const name = document.getElementById('name').value.trim();
+      const phone = document.getElementById('phone').value.trim();
+      const from = document.getElementById('from').value.trim();
+      const to = document.getElementById('to').value.trim();
+      if (!name || !phone) return alert('Укажите имя и телефон');
+
+      const order = {
+        id: orderIdCounter++,
+        from, to, name, phone,
+        class: selectedClass,
+        price: calculatedPrice,
+        distance: distanceKm,
+        duration: durationMin,
+        status: 'pending',
+        createdAt: new Date().toISOString(),
+        driverId: null
+      };
+
+      localStorage.setItem('orderIdCounter', orderIdCounter);
+      const orders = getOrders();
+      orders.push(order);
+      saveOrders(orders);
+
+      currentOrder = order;
+
+      document.getElementById('orderForm').style.display = 'none';
+      const status = document.getElementById('statusBlock');
+      status.style.display = 'block';
+      status.className = 'card status waiting';
+      document.getElementById('spinner').style.display = 'block';
+      document.getElementById('statusText').innerHTML = `
+        <strong>Ищем водителя...</strong><br>
+        Заказ #${order.id}<br>
+        ${calculatedPrice} ₽ · ${distanceKm.toFixed(1)} км
+      `;
+
+      if ('Notification' in window && Notification.permission === 'default') {
+        Notification.requestPermission();
+      }
+    });
+
+    channel.onmessage = (e) => {
+      if (e.data.type === 'order_accepted') {
+        const order = e.data.order;
+        if (!currentOrder || order.id !== currentOrder.id) return;
+
+        playAcceptSound();
+
+        if (Notification.permission === 'granted') {
+          new Notification('Водитель найден!', {
+            body: `Заказ #${order.id} принят. Стоимость: ${order.price} ₽`
+          });
+        }
+
+        document.getElementById('spinner').style.display = 'none';
+        const status = document.getElementById('statusBlock');
+        status.className = 'card status success';
+        document.getElementById('statusText').innerHTML = `
+          <strong>✅ Водитель принял заказ!</strong><br>
+          Заказ #${order.id}<br>
+          Стоимость: <b>${order.price} ₽</b>
+        `;
+        document.getElementById('driverInfo').textContent = 'Водитель уже едет к вам';
+      }
+    };
+
+    window.addEventListener('storage', (e) => {
+      if (e.key === 'taxiOrders' && currentOrder) {
+        const orders = JSON.parse(e.newValue || '[]');
+        const accepted = orders.find(o => o.id === currentOrder.id && o.status === 'accepted');
+        if (accepted) {
+          channel.postMessage({ type: 'order_accepted', order: accepted });
+        }
+      }
+    });
+
+    function playAcceptSound() {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      [880, 1175].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.3, ctx.currentTime + i * 0.2);
+        gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + i * 0.2 + 0.4);
+        osc.start(ctx.currentTime + i * 0.2);
+        osc.stop(ctx.currentTime + i * 0.2 + 0.45);
+      });
+    }
+  </script>
+</body>
+</html>
